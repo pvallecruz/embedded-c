@@ -399,6 +399,56 @@ void RetroScope_UpdateTriggerMarker(uint32_t TriggerLevel,
   MarkerInitialized = 1U;
 }
 
+void RetroScope_UpdateTriggerPosition(uint32_t PretriggerSamples,
+                                      uint32_t TimebaseUs,
+                                      uint8_t Triggered) {
+  static uint16_t PreviousX = 0U;
+  static uint8_t MarkerVisible = 0U;
+
+  if (FrameActive != 0U) {
+    return;
+  }
+
+  uint32_t PixelsPerSample =
+      (TimebaseUs == RETROSCOPE_TIMEBASE_2_MS) ? 2U : 1U;
+
+  // Hide the marker when no trigger exists or it is outside the view.
+  uint8_t ShowMarker =
+      (Triggered != 0U &&
+       PretriggerSamples <= GRID_WIDTH / PixelsPerSample);
+
+  uint16_t MarkerX = 0U;
+
+  if (ShowMarker != 0U) {
+    MarkerX = GRID_X + (uint16_t)(PretriggerSamples * PixelsPerSample);
+  }
+
+  if (MarkerVisible != 0U) {
+    if (ShowMarker != 0U && MarkerX == PreviousX) {
+      return;
+    }
+
+    ST7796_FillRect(PreviousX - 3U, GRID_Y - 8U,
+                    7U, 7U, UI_WAVE_COLOR);
+    MarkerVisible = 0U;
+  }
+
+  if (ShowMarker == 0U) {
+    return;
+  }
+
+  // Draw a downward arrow entirely above the grid.
+  ST7796_DrawLine(MarkerX, GRID_Y - 8U,
+                  MarkerX, GRID_Y - 2U, ST7796_CYAN);
+  ST7796_DrawLine(MarkerX - 3U, GRID_Y - 5U,
+                  MarkerX, GRID_Y - 2U, ST7796_CYAN);
+  ST7796_DrawLine(MarkerX + 3U, GRID_Y - 5U,
+                  MarkerX, GRID_Y - 2U, ST7796_CYAN);
+
+  PreviousX = MarkerX;
+  MarkerVisible = 1U;
+}
+
 void RetroScope_UpdateTimebase(uint32_t TimebaseUs) {
   static uint32_t PreviousTimebaseUs = 0U;
 

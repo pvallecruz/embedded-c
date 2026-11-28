@@ -27,6 +27,23 @@ The renderer draws at most one 10-pixel-wide strip per main-loop pass so acquisi
 
 `RequestedTimebaseUs` selects 4000 or 2000 microseconds per division through the TIME controls or debugger. Unsupported values apply the 4 ms/div fallback. The 2 ms/div view repeats samples horizontally; acquisition remains at 10 kHz. Voltage measurements still cover the full snapshot, including samples outside the zoomed view.
 
+## Pre-trigger window and position marker
+
+Triggered snapshots contain 100 samples before the accepted trigger, the trigger sample at snapshot index 100, and 300 samples afterward. At the nominal 10 kHz sample rate, the pre-trigger interval is 10 ms. `ADC_PRETRIGGER_SAMPLES` is fixed at 100 in `main.c`; it is not a runtime control.
+
+The search accepts trigger indices 100–501 within each 802-sample software capture. The snapshot starts at `trigger index - 100`, giving start indices 0–401; copying 401 samples ends no later than capture index 801. Earlier detected edges are discarded and hysteresis must rearm before another edge is accepted. Auto without a qualifying trigger still copies from capture index 0. Normal and Single retain their existing triggered-publication rules.
+
+This history comes entirely from the current DMA-half capture. Samples are not stitched across capture boundaries, and this implementation does not guarantee capture of every transient. The accepted trigger is the sample that completes the hysteresis crossing, not an interpolated crossing of the displayed trigger-center voltage.
+
+A cyan downward arrow above the grid marks the accepted trigger's position in the displayed snapshot:
+
+- At 4 ms/div, it sits 100 pixels from the grid's left edge, one-quarter across.
+- At 2 ms/div, horizontal sample repetition places it 200 pixels from the left edge, at the center. The pre-trigger interval remains 10 ms.
+- A displayed Auto/FREE frame hides the arrow. The separate left-side trigger-level arrow remains visible.
+- STOP, Normal/WAIT, and armed Single waiting retain the arrow belonging to the held frame. A pending timebase request moves it only when a new frame applies that request.
+
+`AdcAcceptedTriggerIndex` and `AdcSnapshotStartIndex` record the latest eligible edge found by processing and its calculated window start. Their difference is 100. They are live acquisition diagnostics, not a validity flag or metadata guaranteed to match the held display: they can update while stopped or while Single is idle, and retain old values when no eligible edge is found. For a consistent pair, halt execution outside the two assignments; debugger halts can disturb acquisition, so restart before evaluating uninterrupted-run error counters.
+
 ## Display controls
 
 Five physical buttons control Run/Stop, Single arming/cancellation, trigger mode, timebase, vertical scale, trigger level, and trigger edge. Debugger expressions remain available for diagnostics and controlled tests.
@@ -238,6 +255,30 @@ Measurement interpretation:
 - `ActualFPS` uses frame-start intervals, so it need not equal the reciprocal of the last recorded frame duration. At 10 kHz, an 802-sample capture arrives every 80.2 ms, giving approximately 12.47 fresh captures per second. The observed 12.5 FPS is consistent with that cadence and tick resolution; shorter rendering alone does not increase the acquisition rate.
 - While running, strip and pixel counters change during a frame. For a completed-frame comparison, use physical Stop, wait for rendering to finish, and leave the debugger running. A debugger halt can disturb acquisition timing.
 
+### Pre-trigger and position-marker checks (2026-11-28 checkpoint)
+
+Before the pre-trigger change, regression testing confirmed Normal hold/recovery, Single wait/capture/automatic Stop, and full-range/1 V/div transitions with clean rendering and zero capture-drop/unsafe-capture counts.
+
+The following checks passed after adding the fixed pre-trigger window and marker, with the nominal 200 Hz, 50% PWM test signal, trigger center 2048, and clean builds:
+
+| Check | Observed result |
+|---|---|
+| Rising-edge indices, debugger halted | Trigger index 145 and window start 45; offset 100 samples, window 45–445. |
+| Falling-edge indices, debugger halted | Trigger index 126 and window start 26; offset 100 samples, window 26–426. |
+| Both timebases | Stationary, clean waveform at 4 and 2 ms/div. |
+| Auto, PWM removed and restored | FREE and low line with unavailable frequency, followed by TRIG and square-wave recovery. |
+| Normal, PWM removed and restored | WAIT held the last capture; restoring PWM resumed triggered updates. |
+| Single armed with PWM low | WAIT held the prior capture; PWM restoration produced one frame, refreshed measurements, and automatic STOP. |
+| Marker timebase changes | Arrow moved quarter-width → center → quarter-width during 4/2/4 ms/div changes without leftover pixels. |
+| Auto marker visibility | Arrow disappeared cleanly with FREE and returned with TRIG; the trigger-level arrow remained. |
+| Normal marker hold | Arrow stayed with the held trace under WAIT; triggered rendering recovered cleanly. |
+| Stopped timebase request | A 2 ms/div request showed PEND while the held 4 ms/div label and quarter-width arrow remained; resume applied 2 ms/div, moved the arrow to center, and cleared PEND. |
+| Single marker hold | The new waveform captured and froze with its centered arrow at 2 ms/div; automatic STOP and held display were confirmed. |
+
+Builds completed without warnings or errors, and capture-drop/unsafe-capture counts remained zero during the uninterrupted checks. Diagnostic index observations used deliberate debugger halts, followed by restarts before subsequent uninterrupted testing. The repeated 200 Hz waveform can look unchanged after adding 10 ms of history because that interval spans two complete periods; index observations verified the selected offset directly.
+
+Exact boundary indices 100 and 501, isolated transients near DMA-half boundaries, and arbitrary pre-trigger offsets have not been separately hardware-validated. The earlier rendering timing table predates this feature; no new timing benchmark is claimed here.
+
 These checks preserve normal operation; they do not characterize noise rejection, absolute accuracy, all signal shapes, or all sampling conditions.
 
 ## Roadmap
@@ -250,7 +291,9 @@ Completed rendering checkpoint: per-frame pixel instrumentation, larger SPI tran
 
 The next feature remains to be selected from the milestones below.
 
-Later milestones: pre-trigger viewing, further rendering performance characterization, calibration and input hardware, and additional measurements such as duty cycle, pulse width, average, and RMS.
+Completed pre-trigger checkpoint: fixed 100-sample history and a trigger-position marker validated across both timebases, Auto fallback, held frames, pending settings, and Single capture.
+
+Later milestones: further rendering performance characterization, calibration and input hardware, and additional measurements such as duty cycle, pulse width, average, and RMS.
 
 Project documentation will include focused architecture, sequence, and state diagrams as useful. These are planned; they are not implemented features.
 

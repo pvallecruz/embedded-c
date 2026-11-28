@@ -45,6 +45,7 @@
 #define ADC_SAMPLES_PER_HALF 802U
 #define ADC_BUFFER_SIZE (ADC_SAMPLES_PER_HALF * 2U)
 #define ADC_DISPLAY_SAMPLES RETROSCOPE_WAVEFORM_SAMPLES
+#define ADC_PRETRIGGER_SAMPLES 100U
 #define ADC_TRIGGER_LEVEL 2048U
 #define ADC_TRIGGER_HYSTERESIS 64U
 // Trigger-center adjustment per accepted button press, in ADC counts.
@@ -109,6 +110,9 @@ volatile uint32_t AdcSnapshotCount = 0U;
 
 static uint32_t LastDisplayedSnapshot = 0U;
 volatile uint32_t DisplaySnapshotCount = 0U;
+// Capture indices for the most recently accepted trigger.
+volatile uint32_t AdcAcceptedTriggerIndex = 0U;
+volatile uint32_t AdcSnapshotStartIndex = 0U;
 volatile uint16_t AdcMinValue = 4095U;
 volatile uint16_t AdcMaxValue = 0U;
 // Main-loop trigger processing time, including any interrupt preemption.
@@ -572,6 +576,9 @@ int main(void)
         RetroScope_UpdateTriggerMarker(SnapshotTriggerLevel,
                                         VerticalScale,
                                         ADC_REFERENCE_VOLTS);
+        RetroScope_UpdateTriggerPosition(ADC_PRETRIGGER_SAMPLES,
+                                          TimebaseUs,
+                                          SnapshotTriggered);
         RetroScope_UpdateTriggerStatus(SnapshotTriggered, TriggerWaiting);
         // Track the frame that contains the accepted Single capture.
         if (ActiveTriggerMode == ADC_TRIGGER_MODE_SINGLE &&
@@ -811,8 +818,11 @@ static void RetroScope_ProcessAdcCapture(const uint16_t* Samples) {
   uint32_t TriggerLowLevel = TriggerLevel - ADC_TRIGGER_HYSTERESIS;
   uint32_t TriggerHighLevel = TriggerLevel + ADC_TRIGGER_HYSTERESIS;
 
-  // Keep enough samples remaining for the complete display window.
-  for (uint16_t i = 0U; i <= ADC_SAMPLES_PER_HALF - ADC_DISPLAY_SAMPLES; i++) {
+  // Keep a complete window before and after the accepted trigger.
+  const uint16_t LastTriggerIndex =
+      ADC_SAMPLES_PER_HALF - ADC_DISPLAY_SAMPLES + ADC_PRETRIGGER_SAMPLES;
+
+  for (uint16_t i = 0U; i <= LastTriggerIndex; i++) {
     uint16_t Sample = Samples[i];
 
     if (TriggerEdge == ADC_TRIGGER_EDGE_FALLING) {
@@ -830,8 +840,18 @@ static void RetroScope_ProcessAdcCapture(const uint16_t* Samples) {
     }
 
     if (triggerFound != 0U) {
-      triggerIndex = i;
-      break;
+      if (i >= ADC_PRETRIGGER_SAMPLES) {
+        triggerIndex = i - ADC_PRETRIGGER_SAMPLES;
+
+        AdcAcceptedTriggerIndex = i;
+        AdcSnapshotStartIndex = triggerIndex;
+
+        break;
+      }
+
+      // An early edge lacks enough history; require a new edge.
+      triggerFound = 0U;
+      TriggerArmed = 0U;
     }
   }
 
