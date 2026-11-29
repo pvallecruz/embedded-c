@@ -23,7 +23,7 @@ DMA callbacks validate the source half, copy it into an available software captu
 
 Selectable rising- or falling-edge triggering selects a 401-sample snapshot. The adjustable trigger center is constrained to 64–4031 ADC counts, leaving room for hysteresis thresholds 64 counts below and above it. Auto mode uses the beginning of the capture when no qualifying edge fits the complete display window. Normal mode publishes only triggered snapshots. Single mode publishes one triggered snapshot per accepted arm request and protects it until its frame finishes. Frequency detection uses hysteresis at raw ADC counts 1984 and 2112 across the 802-sample capture. Voltage extrema and Vpp use the 401-sample snapshot and an assumed, uncalibrated 3.3 V reference.
 
-The renderer draws at most one 10-pixel-wide strip per main-loop pass so acquisition can be serviced between strips. Each changed strip covers the vertical bounds of both the previous and current waveform, preserving clean erasure. The final strip includes the rightmost endpoint. Pixel transfers use a static 1,024-byte staging buffer, sending up to 512 RGB565 pixels per blocking HAL SPI call; display drawing remains sequential in the main loop. Frequency and Vpp text update between frames and only redraw when the rounded result changes. Frequency is saved with the accepted snapshot and copied with the waveform selected for display; live ADC frequency diagnostics may therefore differ from the held LCD reading. Single forces a measurement-label update after its frame completes, before automatically stopping.
+The renderer draws at most one 10-pixel-wide strip per main-loop pass so acquisition can be serviced between strips. Each changed strip covers the vertical bounds of both the previous and current waveform, preserving clean erasure. The final strip includes the rightmost endpoint. Pixel transfers use a static 1,024-byte staging buffer, sending up to 512 RGB565 pixels per blocking HAL SPI call; display drawing remains sequential in the main loop. Frequency, duty-cycle, and Vpp text update between frames and only redraw when the rounded result changes. Frequency and duty cycle are saved with the accepted snapshot and copied with the waveform selected for display; live ADC diagnostics may therefore differ from the held LCD readings. Single forces a measurement-label update after its frame completes, before automatically stopping.
 
 `RequestedTimebaseUs` selects 4000 or 2000 microseconds per division through the TIME controls or debugger. Unsupported values apply the 4 ms/div fallback. The 2 ms/div view repeats samples horizontally; acquisition remains at 10 kHz. Voltage measurements still cover the full snapshot, including samples outside the zoomed view.
 
@@ -43,6 +43,22 @@ A cyan downward arrow above the grid marks the accepted trigger's position in th
 - STOP, Normal/WAIT, and armed Single waiting retain the arrow belonging to the held frame. A pending timebase request moves it only when a new frame applies that request.
 
 `AdcAcceptedTriggerIndex` and `AdcSnapshotStartIndex` record the latest eligible edge found by processing and its calculated window start. Their difference is 100. They are live acquisition diagnostics, not a validity flag or metadata guaranteed to match the held display: they can update while stopped or while Single is idle, and retain old values when no eligible edge is found. For a consistent pair, halt execution outside the two assignments; debugger halts can disturb acquisition, so restart before evaluating uninterrupted-run error counters.
+
+## Duty-cycle measurement
+
+Duty cycle is calculated in the main loop from complete rising–falling–rising sequences within the protected 802-sample capture. Detection uses the same fixed ADC hysteresis thresholds as frequency measurement: 1984 for low and 2112 for high. These thresholds are independent of the adjustable waveform trigger level and edge.
+
+For each complete period, the calculation accumulates the sample distance from rising to falling and from rising to the next rising edge. The result is `100 × total high samples / total period samples`. Partial periods at either end of the capture are excluded. The measurement covers the full capture, not just the 401-sample displayed snapshot or the zoomed portion of it.
+
+The `DUTY` label above CH1 shows whole percentages. A capture without a complete measurable period produces `-- %`; a cleared numeric diagnostic is not a valid 0% measurement. Duty cycle is stored with the accepted waveform snapshot and copied when that snapshot is selected for display. STOP and Normal/WAIT retain the displayed reading. Single refreshes it after rendering the captured frame and before automatic STOP. Labels update between frames with the existing measurement refresh schedule and redraw only when validity or the rounded value changes.
+
+Debugger diagnostics:
+
+- `AdcDutyCyclePercent`: latest calculated percentage, reset to zero when no complete period is available.
+- `AdcDutyCycleValid`: 1 for a valid result, otherwise 0.
+- `AdcDutyCyclePeriodCount`: number of complete periods included.
+
+At nominal 10 kHz sampling and 200 Hz PWM, each period spans 50 samples. One sample corresponds to two percentage points of duty cycle; 25% and 75% inputs were observed as 26% and 76%. Averaging complete periods does not guarantee finer resolution when sampling and PWM share a clock. There is no edge interpolation or independent timing calibration. Constant-high input, very narrow pulses, noisy signals, and duty accuracy across other frequencies have not yet been hardware-validated.
 
 ## Display controls
 
@@ -279,6 +295,25 @@ Builds completed without warnings or errors, and capture-drop/unsafe-capture cou
 
 Exact boundary indices 100 and 501, isolated transients near DMA-half boundaries, and arbitrary pre-trigger offsets have not been separately hardware-validated. The earlier rendering timing table predates this feature; no new timing benchmark is claimed here.
 
+### Duty-cycle checks (2026-11-29 checkpoint)
+
+Hardware testing used the on-board PWM connection with `TIM3 ARR = 4999`. Builds completed without warnings or errors.
+
+| Check | Observed result |
+|---|---|
+| CCR1 = 2500, nominal 50% | Diagnostic 50%, valid 1, 15 complete periods. |
+| CCR1 = 1250, nominal 25% | Diagnostic 26%, valid 1, 15 complete periods. |
+| CCR1 = 3750, nominal 75% | Diagnostic 76%, valid 1, 15 complete periods. |
+| CCR1 = 0, constant low | Percentage, validity, and period count all cleared to zero. |
+| Restore CCR1 = 2500 | Valid measurement recovered to approximately 50%. |
+| LCD live changes in Auto | Duty label followed nominal 25% → 75% → unavailable → 50%, with clean erasure and no leftover pixels. |
+| STOP, then change 50% to nominal 25% | Waveform and LCD reading stayed held while live diagnostics updated; resume applied the new waveform and reading. |
+| Normal, remove and restore PWM | WAIT held the last triggered trace and duty reading; restoring 50% PWM resumed TRIG with approximately 50%. |
+| Single armed with PWM low | WAIT retained the previous frame and reading; restoring nominal 75% PWM captured once, updated duty, and automatically stopped. |
+| Input changed after Single stopped | Returning PWM to 50% updated live diagnostics while the LCD retained the captured approximately 75% reading and waveform. |
+
+Capture-drop and unsafe-capture counters remained zero during the uninterrupted checks. Label placement and transitions were visually confirmed. Validation is limited to these manual tests; no new rendering benchmark, exhaustive boundary test suite, or absolute duty-cycle accuracy claim is implied.
+
 These checks preserve normal operation; they do not characterize noise rejection, absolute accuracy, all signal shapes, or all sampling conditions.
 
 ## Roadmap
@@ -289,11 +324,13 @@ Completed display feedback: a pending-settings indicator with validation across 
 
 Completed rendering checkpoint: per-frame pixel instrumentation, larger SPI transfer batches, and narrower dirty strips, with clean hardware results at 4 and 2 ms/div. Further performance work requires separate measurements for other workloads.
 
-The next feature remains to be selected from the milestones below.
-
 Completed pre-trigger checkpoint: fixed 100-sample history and a trigger-position marker validated across both timebases, Auto fallback, held frames, pending settings, and Single capture.
 
-Later milestones: further rendering performance characterization, calibration and input hardware, and additional measurements such as duty cycle, pulse width, average, and RMS.
+Completed duty-cycle checkpoint: complete-period measurement, snapshot-associated display values, and validation of live updates, invalid-input recovery, STOP, Normal/WAIT, and Single capture.
+
+The next feature remains to be selected from the milestones below.
+
+Later milestones: further rendering performance characterization, calibration and input hardware, and additional measurements such as pulse width, average, and RMS.
 
 Project documentation will include focused architecture, sequence, and state diagrams as useful. These are planned; they are not implemented features.
 

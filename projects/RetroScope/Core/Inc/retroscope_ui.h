@@ -35,6 +35,7 @@ uint8_t RetroScope_IsFrameActive(void);
 void RetroScope_BeginFrame(void);
 void RetroScope_RenderStep(void);
 void RetroScope_UpdateVpp(uint32_t Centivolts, uint8_t Valid);
+void RetroScope_UpdateDutyCycle(uint32_t Percent, uint8_t Valid);
 void RetroScope_UpdateVerticalScale(uint32_t VerticalScale);
 void RetroScope_UpdateTriggerEdge(uint8_t FallingEdge);
 void RetroScope_UpdateTriggerLevel(uint32_t Centivolts);

@@ -121,6 +121,8 @@ void RetroScope_DrawLabels(void) {
   ST7796_DrawString(420, 22, "--", ST7796_WHITE, 1);
 
   // Bottom information panel
+  // Duty cycle remains unavailable until a complete period is measured.
+  ST7796_DrawString(15, 261, "DUTY: -- %", ST7796_WHITE, 1);
   ST7796_DrawString(15, 273, "CH1", ST7796_GREEN, 2);
 
   // Initial scale labels; updated when the requested display scales change.
@@ -558,6 +560,39 @@ void RetroScope_UpdateVpp(uint32_t Centivolts, uint8_t Valid) {
   ST7796_DrawString(320, 298, Text, ST7796_CYAN, 2);
 
   PreviousCentivolts = Centivolts;
+  PreviousValid = Valid;
+  DisplayInitialized = 1U;
+}
+
+void RetroScope_UpdateDutyCycle(uint32_t Percent, uint8_t Valid) {
+  static uint32_t PreviousPercent = 0U;
+  static uint8_t PreviousValid = 0U;
+  static uint8_t DisplayInitialized = 0U;
+
+  if (FrameActive != 0U) {
+    return;
+  }
+
+  Valid = (Valid != 0U && Percent <= 100U);
+
+  if (DisplayInitialized != 0U && Valid == PreviousValid &&
+      (Valid == 0U || Percent == PreviousPercent)) {
+    return;
+  }
+
+  char Text[8];
+
+  if (Valid != 0U) {
+    snprintf(Text, sizeof(Text), "%lu %%", (unsigned long)Percent);
+  } else {
+    snprintf(Text, sizeof(Text), "-- %%");
+  }
+
+  // Preserve "DUTY: " and replace only the value and units.
+  ST7796_FillRect(51, 261, 30, 7, UI_PANEL_COLOR);
+  ST7796_DrawString(51, 261, Text, ST7796_CYAN, 1);
+
+  PreviousPercent = Percent;
   PreviousValid = Valid;
   DisplayInitialized = 1U;
 }

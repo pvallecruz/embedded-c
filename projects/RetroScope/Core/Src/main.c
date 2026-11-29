@@ -124,6 +124,10 @@ volatile uint32_t MaxAdcCaptureCopyCycles = 0U;
 volatile float AdcFrequencyHz = 0.0f;
 volatile uint32_t AdcFrequencyValid = 0U;
 volatile uint32_t AdcFrequencyPeriodCount = 0U;
+// Duty-cycle diagnostics from complete signal periods.
+volatile float AdcDutyCyclePercent = 0.0f;
+volatile uint32_t AdcDutyCycleValid = 0U;
+volatile uint32_t AdcDutyCyclePeriodCount = 0U;
 static uint32_t LastFrequencyDisplayTick = 0U;
 volatile float AdcMinVolts = 0.0f;
 volatile float AdcMaxVolts = 0.0f;
@@ -153,6 +157,10 @@ static float SnapshotFrequencyHz = 0.0f;
 static uint8_t SnapshotFrequencyValid = 0U;
 static float DisplayFrequencyHz = 0.0f;
 static uint8_t DisplayFrequencyValid = 0U;
+static float SnapshotDutyCyclePercent = 0.0f;
+static uint8_t SnapshotDutyCycleValid = 0U;
+static float DisplayDutyCyclePercent = 0.0f;
+static uint8_t DisplayDutyCycleValid = 0U;
 static uint32_t ActiveTriggerMode = ADC_TRIGGER_MODE_AUTO;
 static uint8_t TriggerWaiting = 0U;
 // Single capture progresses from armed to captured to rendering.
@@ -256,6 +264,56 @@ static void RetroScope_MeasureFrequency(const uint16_t* Samples) {
   AdcFrequencyValid = 1U;
 }
 
+static void RetroScope_MeasureDutyCycle(const uint16_t* Samples) {
+  uint16_t RisingIndex = 0U;
+  uint16_t FallingIndex = 0U;
+  uint8_t EdgeArmed = 0U;
+  uint8_t HaveRisingEdge = 0U;
+  uint8_t HaveFallingEdge = 0U;
+  uint32_t TotalHighSamples = 0U;
+  uint32_t TotalPeriodSamples = 0U;
+  uint32_t PeriodCount = 0U;
+
+  AdcDutyCyclePercent = 0.0f;
+  AdcDutyCycleValid = 0U;
+  AdcDutyCyclePeriodCount = 0U;
+
+  for (uint16_t i = 0U; i < ADC_SAMPLES_PER_HALF; i++) {
+    uint16_t Sample = Samples[i];
+
+    if (Sample <= ADC_FREQUENCY_LOW_LEVEL) {
+      if (EdgeArmed == 0U && HaveRisingEdge != 0U) {
+        FallingIndex = i;
+        HaveFallingEdge = 1U;
+      }
+
+      EdgeArmed = 1U;
+    } else if (Sample >= ADC_FREQUENCY_HIGH_LEVEL &&
+               EdgeArmed != 0U) {
+      // A second rising edge completes the preceding period.
+      if (HaveRisingEdge != 0U && HaveFallingEdge != 0U) {
+        TotalHighSamples += FallingIndex - RisingIndex;
+        TotalPeriodSamples += i - RisingIndex;
+        PeriodCount++;
+      }
+
+      RisingIndex = i;
+      HaveRisingEdge = 1U;
+      HaveFallingEdge = 0U;
+      EdgeArmed = 0U;
+    }
+  }
+
+  if (PeriodCount == 0U || TotalPeriodSamples == 0U) {
+    return;
+  }
+
+  AdcDutyCyclePercent =
+      100.0f * (float)TotalHighSamples / (float)TotalPeriodSamples;
+  AdcDutyCyclePeriodCount = PeriodCount;
+  AdcDutyCycleValid = 1U;
+}
+
 static void RetroScope_EnableCycleCounter(void) {
   // Enable trace functionality
   CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
@@ -279,6 +337,8 @@ static uint8_t RetroScope_GetAdcSnapshot(void) {
 
   DisplayFrequencyHz = SnapshotFrequencyHz;
   DisplayFrequencyValid = SnapshotFrequencyValid;
+  DisplayDutyCyclePercent = SnapshotDutyCyclePercent;
+  DisplayDutyCycleValid = SnapshotDutyCycleValid;
   LastDisplayedSnapshot = AdcSnapshotCount;
 
   DisplaySnapshotCount++;
@@ -481,6 +541,7 @@ int main(void)
       __DMB();
 
       RetroScope_MeasureFrequency(AdcCaptureBuffer);
+      RetroScope_MeasureDutyCycle(AdcCaptureBuffer);
       RetroScope_ProcessAdcCapture(AdcCaptureBuffer);
 
       __DMB();
@@ -646,6 +707,18 @@ int main(void)
       }
 
       RetroScope_UpdateVpp(Centivolts, VppValid);
+      float DutyCyclePercent = DisplayDutyCyclePercent;
+      uint8_t DutyValid =
+          (DisplayDutyCycleValid != 0U &&
+           DutyCyclePercent >= 0.0f && DutyCyclePercent <= 100.0f);
+
+      uint32_t RoundedPercent = 0U;
+
+      if (DutyValid != 0U) {
+        RoundedPercent = (uint32_t)(DutyCyclePercent + 0.5f);
+      }
+
+      RetroScope_UpdateDutyCycle(RoundedPercent, DutyValid);
       LastFrequencyDisplayTick = FrequencyDisplayTick;
       // Hold the completed Single frame and its measurements.
       if (SingleState == SINGLE_STATE_RENDERING) {
@@ -888,6 +961,8 @@ static void RetroScope_ProcessAdcCapture(const uint16_t* Samples) {
     SnapshotTriggered = triggerFound;
     SnapshotFrequencyHz = AdcFrequencyHz;
     SnapshotFrequencyValid = (AdcFrequencyValid != 0U) ? 1U : 0U;
+    SnapshotDutyCyclePercent = AdcDutyCyclePercent;
+    SnapshotDutyCycleValid = (AdcDutyCycleValid != 0U) ? 1U : 0U;
     AdcSnapshotCount++;
 
     if (TriggerMode == ADC_TRIGGER_MODE_SINGLE) {
