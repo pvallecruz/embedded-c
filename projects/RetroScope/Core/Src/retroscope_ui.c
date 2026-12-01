@@ -123,6 +123,9 @@ void RetroScope_DrawLabels(void) {
   // Bottom information panel
   // Duty cycle remains unavailable until a complete period is measured.
   ST7796_DrawString(15, 261, "DUTY: -- %", ST7796_WHITE, 1);
+  // Pulse widths remain unavailable until a complete period is measured.
+  ST7796_DrawString(150, 261, "HIGH: -- US", ST7796_WHITE, 1);
+  ST7796_DrawString(310, 261, "LOW: -- US", ST7796_WHITE, 1);
   ST7796_DrawString(15, 273, "CH1", ST7796_GREEN, 2);
 
   // Initial scale labels; updated when the requested display scales change.
@@ -593,6 +596,52 @@ void RetroScope_UpdateDutyCycle(uint32_t Percent, uint8_t Valid) {
   ST7796_DrawString(51, 261, Text, ST7796_CYAN, 1);
 
   PreviousPercent = Percent;
+  PreviousValid = Valid;
+  DisplayInitialized = 1U;
+}
+
+void RetroScope_UpdatePulseWidths(uint32_t HighUs, uint32_t LowUs,
+                                  uint8_t Valid) {
+  static uint32_t PreviousHighUs = 0U;
+  static uint32_t PreviousLowUs = 0U;
+  static uint8_t PreviousValid = 0U;
+  static uint8_t DisplayInitialized = 0U;
+
+  if (FrameActive != 0U) {
+    return;
+  }
+
+  // Keep both values within their five-digit display fields.
+  Valid = (Valid != 0U && HighUs <= 99999U && LowUs <= 99999U);
+
+  if (DisplayInitialized != 0U && Valid == PreviousValid &&
+      (Valid == 0U ||
+       (HighUs == PreviousHighUs && LowUs == PreviousLowUs))) {
+    return;
+  }
+
+  char HighText[12];
+  char LowText[12];
+
+  if (Valid != 0U) {
+    snprintf(HighText, sizeof(HighText), "%lu US",
+             (unsigned long)HighUs);
+    snprintf(LowText, sizeof(LowText), "%lu US",
+             (unsigned long)LowUs);
+  } else {
+    snprintf(HighText, sizeof(HighText), "-- US");
+    snprintf(LowText, sizeof(LowText), "-- US");
+  }
+
+  // Preserve the labels and replace only the values and units.
+  ST7796_FillRect(186, 261, 48, 7, UI_PANEL_COLOR);
+  ST7796_DrawString(186, 261, HighText, ST7796_CYAN, 1);
+
+  ST7796_FillRect(340, 261, 48, 7, UI_PANEL_COLOR);
+  ST7796_DrawString(340, 261, LowText, ST7796_CYAN, 1);
+
+  PreviousHighUs = HighUs;
+  PreviousLowUs = LowUs;
   PreviousValid = Valid;
   DisplayInitialized = 1U;
 }

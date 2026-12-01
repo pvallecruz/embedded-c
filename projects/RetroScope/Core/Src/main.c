@@ -128,6 +128,10 @@ volatile uint32_t AdcFrequencyPeriodCount = 0U;
 volatile float AdcDutyCyclePercent = 0.0f;
 volatile uint32_t AdcDutyCycleValid = 0U;
 volatile uint32_t AdcDutyCyclePeriodCount = 0U;
+// Average pulse widths from complete signal periods, in microseconds.
+volatile float AdcHighPulseWidthUs = 0.0f;
+volatile float AdcLowPulseWidthUs = 0.0f;
+volatile uint32_t AdcPulseWidthValid = 0U;
 static uint32_t LastFrequencyDisplayTick = 0U;
 volatile float AdcMinVolts = 0.0f;
 volatile float AdcMaxVolts = 0.0f;
@@ -161,6 +165,12 @@ static float SnapshotDutyCyclePercent = 0.0f;
 static uint8_t SnapshotDutyCycleValid = 0U;
 static float DisplayDutyCyclePercent = 0.0f;
 static uint8_t DisplayDutyCycleValid = 0U;
+static float SnapshotHighPulseWidthUs = 0.0f;
+static float SnapshotLowPulseWidthUs = 0.0f;
+static uint8_t SnapshotPulseWidthValid = 0U;
+static float DisplayHighPulseWidthUs = 0.0f;
+static float DisplayLowPulseWidthUs = 0.0f;
+static uint8_t DisplayPulseWidthValid = 0U;
 static uint32_t ActiveTriggerMode = ADC_TRIGGER_MODE_AUTO;
 static uint8_t TriggerWaiting = 0U;
 // Single capture progresses from armed to captured to rendering.
@@ -277,6 +287,9 @@ static void RetroScope_MeasureDutyCycle(const uint16_t* Samples) {
   AdcDutyCyclePercent = 0.0f;
   AdcDutyCycleValid = 0U;
   AdcDutyCyclePeriodCount = 0U;
+  AdcHighPulseWidthUs = 0.0f;
+  AdcLowPulseWidthUs = 0.0f;
+  AdcPulseWidthValid = 0U;
 
   for (uint16_t i = 0U; i < ADC_SAMPLES_PER_HALF; i++) {
     uint16_t Sample = Samples[i];
@@ -312,6 +325,19 @@ static void RetroScope_MeasureDutyCycle(const uint16_t* Samples) {
       100.0f * (float)TotalHighSamples / (float)TotalPeriodSamples;
   AdcDutyCyclePeriodCount = PeriodCount;
   AdcDutyCycleValid = 1U;
+
+  const float MicrosecondsPerSample =
+      1000000.0f / (float)ADC_SAMPLE_RATE_HZ;
+
+  AdcHighPulseWidthUs =
+      ((float)TotalHighSamples / (float)PeriodCount) *
+      MicrosecondsPerSample;
+
+  AdcLowPulseWidthUs =
+      ((float)(TotalPeriodSamples - TotalHighSamples) /
+       (float)PeriodCount) * MicrosecondsPerSample;
+
+  AdcPulseWidthValid = 1U;
 }
 
 static void RetroScope_EnableCycleCounter(void) {
@@ -339,6 +365,9 @@ static uint8_t RetroScope_GetAdcSnapshot(void) {
   DisplayFrequencyValid = SnapshotFrequencyValid;
   DisplayDutyCyclePercent = SnapshotDutyCyclePercent;
   DisplayDutyCycleValid = SnapshotDutyCycleValid;
+  DisplayHighPulseWidthUs = SnapshotHighPulseWidthUs;
+  DisplayLowPulseWidthUs = SnapshotLowPulseWidthUs;
+  DisplayPulseWidthValid = SnapshotPulseWidthValid;
   LastDisplayedSnapshot = AdcSnapshotCount;
 
   DisplaySnapshotCount++;
@@ -719,6 +748,23 @@ int main(void)
       }
 
       RetroScope_UpdateDutyCycle(RoundedPercent, DutyValid);
+      float HighPulseUs = DisplayHighPulseWidthUs;
+      float LowPulseUs = DisplayLowPulseWidthUs;
+      uint8_t PulseValid =
+          (DisplayPulseWidthValid != 0U &&
+           HighPulseUs > 0.0f && HighPulseUs <= 99999.0f &&
+           LowPulseUs > 0.0f && LowPulseUs <= 99999.0f);
+
+      uint32_t RoundedHighUs = 0U;
+      uint32_t RoundedLowUs = 0U;
+
+      if (PulseValid != 0U) {
+        RoundedHighUs = (uint32_t)(HighPulseUs + 0.5f);
+        RoundedLowUs = (uint32_t)(LowPulseUs + 0.5f);
+      }
+
+      RetroScope_UpdatePulseWidths(RoundedHighUs, RoundedLowUs,
+                                    PulseValid);
       LastFrequencyDisplayTick = FrequencyDisplayTick;
       // Hold the completed Single frame and its measurements.
       if (SingleState == SINGLE_STATE_RENDERING) {
@@ -963,6 +1009,9 @@ static void RetroScope_ProcessAdcCapture(const uint16_t* Samples) {
     SnapshotFrequencyValid = (AdcFrequencyValid != 0U) ? 1U : 0U;
     SnapshotDutyCyclePercent = AdcDutyCyclePercent;
     SnapshotDutyCycleValid = (AdcDutyCycleValid != 0U) ? 1U : 0U;
+    SnapshotHighPulseWidthUs = AdcHighPulseWidthUs;
+    SnapshotLowPulseWidthUs = AdcLowPulseWidthUs;
+    SnapshotPulseWidthValid = (AdcPulseWidthValid != 0U) ? 1U : 0U;
     AdcSnapshotCount++;
 
     if (TriggerMode == ADC_TRIGGER_MODE_SINGLE) {
