@@ -136,6 +136,8 @@ static uint32_t LastFrequencyDisplayTick = 0U;
 volatile float AdcMinVolts = 0.0f;
 volatile float AdcMaxVolts = 0.0f;
 volatile float AdcPeakToPeakVolts = 0.0f;
+// Average voltage across the selected display snapshot.
+volatile float AdcAverageVolts = 0.0f;
 // Display control: 0 stops updates; nonzero runs.
 volatile uint32_t RequestedRun = 1U;
 
@@ -378,9 +380,11 @@ static uint8_t RetroScope_GetAdcSnapshot(void) {
 static void RetroScope_MeasureAdcRange(void) {
   uint16_t min = ADC_MAX_COUNT;
   uint16_t max = 0U;
+  uint32_t Sum = 0U;
 
   for (uint16_t i = 0U; i < ADC_DISPLAY_SAMPLES; i++) {
     uint16_t sample = AdcDisplayBuffer[i];
+    Sum += sample;
 
     if (sample < min) {
       min = sample;
@@ -399,6 +403,8 @@ static void RetroScope_MeasureAdcRange(void) {
   AdcMinVolts = (float)min * VoltsPerCount;
   AdcMaxVolts = (float)max * VoltsPerCount;
   AdcPeakToPeakVolts = (float)(max - min) * VoltsPerCount;
+  AdcAverageVolts =
+      ((float)Sum / (float)ADC_DISPLAY_SAMPLES) * VoltsPerCount;
 }
 
 /* USER CODE END 0 */
@@ -736,6 +742,20 @@ int main(void)
       }
 
       RetroScope_UpdateVpp(Centivolts, VppValid);
+
+      float AverageVolts = AdcAverageVolts;
+      uint8_t AverageValid =
+          (DisplaySnapshotCount != 0U && AverageVolts >= 0.0f &&
+           AverageVolts <= ADC_REFERENCE_VOLTS);
+
+      uint32_t AverageCentivolts = 0U;
+
+      if (AverageValid != 0U) {
+        AverageCentivolts = (uint32_t)(AverageVolts * 100.0f + 0.5f);
+      }
+
+      RetroScope_UpdateAverage(AverageCentivolts, AverageValid);
+
       float DutyCyclePercent = DisplayDutyCyclePercent;
       uint8_t DutyValid =
           (DisplayDutyCycleValid != 0U &&

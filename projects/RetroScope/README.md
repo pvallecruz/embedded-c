@@ -21,9 +21,9 @@ RetroScope is an STM32F407G-DISC1 oscilloscope prototype built in C with STM32 H
 
 DMA callbacks validate the source half, copy it into an available software capture buffer, and publish it. The main loop processes that protected capture before releasing it. Occupied-buffer drops and rejected unsafe captures have separate counters.
 
-Selectable rising- or falling-edge triggering selects a 401-sample snapshot. The adjustable trigger center is constrained to 64–4031 ADC counts, leaving room for hysteresis thresholds 64 counts below and above it. Auto mode uses the beginning of the capture when no qualifying edge fits the complete display window. Normal mode publishes only triggered snapshots. Single mode publishes one triggered snapshot per accepted arm request and protects it until its frame finishes. Frequency detection uses hysteresis at raw ADC counts 1984 and 2112 across the 802-sample capture. Voltage extrema and Vpp use the 401-sample snapshot and an assumed, uncalibrated 3.3 V reference.
+Selectable rising- or falling-edge triggering selects a 401-sample snapshot. The adjustable trigger center is constrained to 64–4031 ADC counts, leaving room for hysteresis thresholds 64 counts below and above it. Auto mode uses the beginning of the capture when no qualifying edge fits the complete display window. Normal mode publishes only triggered snapshots. Single mode publishes one triggered snapshot per accepted arm request and protects it until its frame finishes. Frequency detection uses hysteresis at raw ADC counts 1984 and 2112 across the 802-sample capture. Voltage extrema, Vpp, and average voltage use the 401-sample snapshot and an assumed, uncalibrated 3.3 V reference.
 
-The renderer draws at most one 10-pixel-wide strip per main-loop pass so acquisition can be serviced between strips. Each changed strip covers the vertical bounds of both the previous and current waveform, preserving clean erasure. The final strip includes the rightmost endpoint. Pixel transfers use a static 1,024-byte staging buffer, sending up to 512 RGB565 pixels per blocking HAL SPI call; display drawing remains sequential in the main loop. Frequency, duty-cycle, and Vpp text update between frames and only redraw when the rounded result changes. Frequency and duty cycle are saved with the accepted snapshot and copied with the waveform selected for display; live ADC diagnostics may therefore differ from the held LCD readings. Single forces a measurement-label update after its frame completes, before automatically stopping.
+The renderer draws at most one 10-pixel-wide strip per main-loop pass so acquisition can be serviced between strips. Each changed strip covers the vertical bounds of both the previous and current waveform, preserving clean erasure. The final strip includes the rightmost endpoint. Pixel transfers use a static 1,024-byte staging buffer, sending up to 512 RGB565 pixels per blocking HAL SPI call; display drawing remains sequential in the main loop. Frequency, duty-cycle, pulse-width, Vpp, and average-voltage text update between frames and only redraw when the rounded result changes. Frequency, duty cycle, and pulse widths are saved with the accepted snapshot and copied with the waveform selected for display; live ADC diagnostics may therefore differ from the held LCD readings. Single forces a measurement-label update after its frame completes, before automatically stopping.
 
 `RequestedTimebaseUs` selects 4000 or 2000 microseconds per division through the TIME controls or debugger. Unsupported values apply the 4 ms/div fallback. The 2 ms/div view repeats samples horizontally; acquisition remains at 10 kHz. Voltage measurements still cover the full snapshot, including samples outside the zoomed view.
 
@@ -59,6 +59,22 @@ Debugger diagnostics:
 - `AdcDutyCyclePeriodCount`: number of complete periods included.
 
 At nominal 10 kHz sampling and 200 Hz PWM, each period spans 50 samples. One sample corresponds to two percentage points of duty cycle; 25% and 75% inputs were observed as 26% and 76%. Averaging complete periods does not guarantee finer resolution when sampling and PWM share a clock. There is no edge interpolation or independent timing calibration. Constant-high input, very narrow pulses, noisy signals, and duty accuracy across other frequencies have not yet been hardware-validated.
+
+## Pulse-width measurement
+
+Average high and low pulse widths reuse the complete-period totals from duty-cycle processing; no additional capture scan is required. High width is `total high samples / period count × microseconds per sample`. Low width uses `total period samples - total high samples` before the same division and conversion. At nominal 10 kHz, each sample interval is 100 microseconds. Detection uses the fixed frequency/duty-cycle hysteresis thresholds, independent of the selected waveform trigger.
+
+`AdcHighPulseWidthUs`, `AdcLowPulseWidthUs`, and `AdcPulseWidthValid` expose the latest capture measurements. Without a complete period, both numeric diagnostics reset to zero and validity clears; these are not valid zero-width pulses. The calculation averages complete periods across the 802-sample capture, excluding partial periods at its boundaries.
+
+The `HIGH` and `LOW` labels show rounded whole microseconds using `US` in the existing font. Whole-microsecond formatting does not imply one-microsecond measurement resolution. Display values must be positive and fit the five-digit fields; unavailable values show `-- US`. Widths are saved with the published snapshot and copied with the selected display waveform. STOP, Normal/WAIT, and completed Single captures therefore retain the corresponding readings while live acquisition diagnostics can change.
+
+## Average-voltage measurement
+
+`AdcAverageVolts` is the arithmetic mean of all 401 samples in `AdcDisplayBuffer`, converted using the assumed 3.3 V reference. A 32-bit accumulator safely holds the maximum sum of 1,642,095 ADC counts. Floating-point division preserves the fractional mean before conversion to volts.
+
+Unlike the live duty-cycle and pulse-width diagnostics, this diagnostic updates when a new display snapshot is selected. It stays with the held waveform during STOP and Normal/WAIT. Single updates the average label before automatic Stop. The `AVG` label shows two decimal places; before a snapshot exists or if the value is outside the expected voltage range, it shows `-- V`. Constant-low input is a valid average and can display `0.00 V`.
+
+The average includes the entire 401-sample window, including pre-trigger history and samples outside the horizontally zoomed view. It is not restricted to complete periods. A capture containing a flat section followed by PWM can therefore have a lower average than the steady-state PWM signal. Window alignment, ADC noise, and sampling resolution also affect the result. This is an estimated voltage, not a calibrated DC-accuracy specification.
 
 ## Display controls
 
@@ -314,6 +330,41 @@ Hardware testing used the on-board PWM connection with `TIM3 ARR = 4999`. Builds
 
 Capture-drop and unsafe-capture counters remained zero during the uninterrupted checks. Label placement and transitions were visually confirmed. Validation is limited to these manual tests; no new rendering benchmark, exhaustive boundary test suite, or absolute duty-cycle accuracy claim is implied.
 
+### Pulse-width checks (2026-11-30 checkpoint)
+
+Hardware testing used nominal 200 Hz PWM with `TIM3 ARR = 4999`. Builds completed without warnings or errors.
+
+| Check | Observed result |
+|---|---|
+| CCR1 = 2500, nominal 50% | High/low diagnostics 2500/2500 microseconds; validity 1. |
+| CCR1 = 1250, nominal 25% | High/low diagnostics 1300/3700 microseconds, consistent with 26% sampled duty. |
+| CCR1 = 3750, nominal 75% | High/low diagnostics 3800/1200 microseconds, consistent with 76% sampled duty. |
+| Constant low, then restore 50% | Both widths and validity cleared; valid 2500/2500 readings recovered. |
+| LCD live changes | HIGH/LOW followed nominal 25%, 75%, unavailable, and 50% states without leftover digits. |
+| STOP with changed PWM | LCD held 2500/2500 while live diagnostics changed; resume updated waveform and widths together. |
+| Normal waiting and recovery | WAIT held the last capture's widths; restoring 50% PWM resumed triggered display with 2500/2500. |
+| Single capture and subsequent input change | One nominal 75% capture updated widths before automatic STOP; changing input to 50% afterward left the LCD capture and widths held. |
+
+The measured high/low sums were 5000 microseconds in the steady-state diagnostic checks. Capture-drop and unsafe-capture counts remained zero during uninterrupted testing. These tests do not establish independent timing accuracy, performance at other frequencies, or detection of very narrow pulses. Constant-high input has not been separately validated.
+
+### Average-voltage checks (2026-12-01 checkpoint)
+
+Hardware testing used the same nominal 200 Hz PWM setup. Builds completed without warnings or errors.
+
+| Check | Observed result |
+|---|---|
+| CCR1 = 2500, nominal 50% | Average approximately 1.65 V. |
+| CCR1 = 1250, nominal 25% | Average approximately 0.86 V. |
+| CCR1 = 3750, nominal 75% | Diagnostic approximately 2.49 V, briefly 2.50 V; LCD reading 2.50 V during the display check. |
+| CCR1 = 0 | Diagnostic approximately 0.004–0.005 V; LCD displayed valid 0.00 V. |
+| Restore CCR1 = 2500 | Average recovered to approximately 1.65 V. |
+| STOP with input changed to nominal 25% | LCD held 1.65 V during STOP and changed to 0.86 V on resume. |
+| Normal waiting and recovery | Last triggered waveform and average remained held under WAIT; restoring PWM recovered the triggered reading. |
+| Single with PWM restored while armed | Capture included a flat section before the pulse train; AVG was 1.88 V, reflecting the full saved window. |
+| Rearm Single with steady nominal 75% PWM | Full pulse train and average near 2.50 V captured, then automatic STOP; subsequent 50% input did not change the held waveform or average. |
+
+Capture-drop and unsafe-capture counts remained zero during the uninterrupted checks. The AVG label operated correctly, but the information panel was visually crowded; layout refinement is deferred until the measurement features are complete. Absolute voltage accuracy, other signal shapes, and exhaustive snapshot-boundary conditions have not been characterized. No new rendering benchmark is claimed for these measurement additions.
+
 These checks preserve normal operation; they do not characterize noise rejection, absolute accuracy, all signal shapes, or all sampling conditions.
 
 ## Roadmap
@@ -328,9 +379,13 @@ Completed pre-trigger checkpoint: fixed 100-sample history and a trigger-positio
 
 Completed duty-cycle checkpoint: complete-period measurement, snapshot-associated display values, and validation of live updates, invalid-input recovery, STOP, Normal/WAIT, and Single capture.
 
+Completed measurement checkpoints: average high/low pulse widths and snapshot average voltage, with live updates, constant-low recovery, STOP, Normal/WAIT, and Single capture validated.
+
 The next feature remains to be selected from the milestones below.
 
-Later milestones: further rendering performance characterization, calibration and input hardware, and additional measurements such as pulse width, average, and RMS.
+Later milestones: further rendering performance characterization, calibration and input hardware, and RMS voltage measurement.
+
+Before V1.0, refine label spacing, alignment, font sizes, and measurement grouping after core measurement functionality is complete and validated. The approved RetroWorks boot splash remains deferred until core functionality is complete, tested, and validated.
 
 Project documentation will include focused architecture, sequence, and state diagrams as useful. These are planned; they are not implemented features.
 

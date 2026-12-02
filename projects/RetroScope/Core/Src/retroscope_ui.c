@@ -132,6 +132,9 @@ void RetroScope_DrawLabels(void) {
   ST7796_DrawString(110, 273, "0.66 V/DIV", ST7796_WHITE, 2);
   ST7796_DrawString(250, 273, "4.00 MS/DIV", ST7796_WHITE, 2);
 
+  // Average voltage remains unavailable until the first display snapshot.
+  ST7796_DrawString(15, 288, "AVG: -- V", ST7796_WHITE, 1);
+
   // Frequency remains unavailable until a valid measurement arrives.
   ST7796_DrawString(15, 298, "FREQ: -- HZ", ST7796_WHITE, 2);
   // Estimated peak-to-peak voltage; unavailable before the first capture.
@@ -561,6 +564,41 @@ void RetroScope_UpdateVpp(uint32_t Centivolts, uint8_t Valid) {
   // Preserve "VPP: " and replace only the value and units.
   ST7796_FillRect(320, 298, 96, 14, UI_PANEL_COLOR);
   ST7796_DrawString(320, 298, Text, ST7796_CYAN, 2);
+
+  PreviousCentivolts = Centivolts;
+  PreviousValid = Valid;
+  DisplayInitialized = 1U;
+}
+
+void RetroScope_UpdateAverage(uint32_t Centivolts, uint8_t Valid) {
+  static uint32_t PreviousCentivolts = 0U;
+  static uint8_t PreviousValid = 0U;
+  static uint8_t DisplayInitialized = 0U;
+
+  if (FrameActive != 0U) {
+    return;
+  }
+
+  Valid = (Valid != 0U && Centivolts <= 999U);
+
+  if (DisplayInitialized != 0U && Valid == PreviousValid &&
+      (Valid == 0U || Centivolts == PreviousCentivolts)) {
+    return;
+  }
+
+  char Text[12];
+
+  if (Valid != 0U) {
+    snprintf(Text, sizeof(Text), "%lu.%02lu V",
+             (unsigned long)(Centivolts / 100U),
+             (unsigned long)(Centivolts % 100U));
+  } else {
+    snprintf(Text, sizeof(Text), "-- V");
+  }
+
+  // Preserve "AVG: " and replace only the value and units.
+  ST7796_FillRect(45, 288, 36, 7, UI_PANEL_COLOR);
+  ST7796_DrawString(45, 288, Text, ST7796_CYAN, 1);
 
   PreviousCentivolts = Centivolts;
   PreviousValid = Valid;
