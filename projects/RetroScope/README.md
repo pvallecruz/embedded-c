@@ -21,9 +21,9 @@ RetroScope is an STM32F407G-DISC1 oscilloscope prototype built in C with STM32 H
 
 DMA callbacks validate the source half, copy it into an available software capture buffer, and publish it. The main loop processes that protected capture before releasing it. Occupied-buffer drops and rejected unsafe captures have separate counters.
 
-Selectable rising- or falling-edge triggering selects a 401-sample snapshot. The adjustable trigger center is constrained to 64–4031 ADC counts, leaving room for hysteresis thresholds 64 counts below and above it. Auto mode uses the beginning of the capture when no qualifying edge fits the complete display window. Normal mode publishes only triggered snapshots. Single mode publishes one triggered snapshot per accepted arm request and protects it until its frame finishes. Frequency detection uses hysteresis at raw ADC counts 1984 and 2112 across the 802-sample capture. Voltage extrema, Vpp, and average voltage use the 401-sample snapshot and an assumed, uncalibrated 3.3 V reference.
+Selectable rising- or falling-edge triggering selects a 401-sample snapshot. The adjustable trigger center is constrained to 64–4031 ADC counts, leaving room for hysteresis thresholds 64 counts below and above it. Auto mode uses the beginning of the capture when no qualifying edge fits the complete display window. Normal mode publishes only triggered snapshots. Single mode publishes one triggered snapshot per accepted arm request and protects it until its frame finishes. Frequency detection uses hysteresis at raw ADC counts 1984 and 2112 across the 802-sample capture. Voltage extrema, Vpp, average voltage, and total RMS voltage use the 401-sample snapshot and an assumed, uncalibrated 3.3 V reference.
 
-The renderer draws at most one 10-pixel-wide strip per main-loop pass so acquisition can be serviced between strips. Each changed strip covers the vertical bounds of both the previous and current waveform, preserving clean erasure. The final strip includes the rightmost endpoint. Pixel transfers use a static 1,024-byte staging buffer, sending up to 512 RGB565 pixels per blocking HAL SPI call; display drawing remains sequential in the main loop. Frequency, duty-cycle, pulse-width, Vpp, and average-voltage text update between frames and only redraw when the rounded result changes. Frequency, duty cycle, and pulse widths are saved with the accepted snapshot and copied with the waveform selected for display; live ADC diagnostics may therefore differ from the held LCD readings. Single forces a measurement-label update after its frame completes, before automatically stopping.
+The renderer draws at most one 10-pixel-wide strip per main-loop pass so acquisition can be serviced between strips. Each changed strip covers the vertical bounds of both the previous and current waveform, preserving clean erasure. The final strip includes the rightmost endpoint. Pixel transfers use a static 1,024-byte staging buffer, sending up to 512 RGB565 pixels per blocking HAL SPI call; display drawing remains sequential in the main loop. Frequency, duty-cycle, pulse-width, Vpp, average-voltage, and RMS text update between frames and only redraw when the rounded result changes. Frequency, duty cycle, and pulse widths are saved with the accepted snapshot and copied with the waveform selected for display; live ADC diagnostics may therefore differ from the held LCD readings. Single forces a measurement-label update after its frame completes, before automatically stopping.
 
 `RequestedTimebaseUs` selects 4000 or 2000 microseconds per division through the TIME controls or debugger. Unsupported values apply the 4 ms/div fallback. The 2 ms/div view repeats samples horizontally; acquisition remains at 10 kHz. Voltage measurements still cover the full snapshot, including samples outside the zoomed view.
 
@@ -75,6 +75,16 @@ The `HIGH` and `LOW` labels show rounded whole microseconds using `US` in the ex
 Unlike the live duty-cycle and pulse-width diagnostics, this diagnostic updates when a new display snapshot is selected. It stays with the held waveform during STOP and Normal/WAIT. Single updates the average label before automatic Stop. The `AVG` label shows two decimal places; before a snapshot exists or if the value is outside the expected voltage range, it shows `-- V`. Constant-low input is a valid average and can display `0.00 V`.
 
 The average includes the entire 401-sample window, including pre-trigger history and samples outside the horizontally zoomed view. It is not restricted to complete periods. A capture containing a flat section followed by PWM can therefore have a lower average than the steady-state PWM signal. Window alignment, ADC noise, and sampling resolution also affect the result. This is an estimated voltage, not a calibrated DC-accuracy specification.
+
+## Total RMS voltage measurement
+
+`AdcRmsVolts` measures total root-mean-square voltage, including the DC component, across all 401 samples in the selected display snapshot. The calculation is `sqrt(mean(sample squared)) × volts per ADC count`, using the assumed 3.3 V reference. It does not subtract the mean and is not an AC-only RMS measurement.
+
+Squared samples are accumulated in a `uint64_t`: the maximum sum for 401 full-scale 12-bit samples is 6,724,379,025, which exceeds a 32-bit unsigned integer. The multiplication is explicitly widened before accumulation. The mean square is converted to floating point and evaluated with `sqrtf()`; the existing build links the math library. Processing remains in the main loop and reuses the voltage-measurement scan.
+
+Like AVG, RMS updates when a new display snapshot is selected, so the diagnostic and LCD reading follow the held waveform during STOP and Normal/WAIT. Single refreshes the label before automatic Stop. The `RMS` label beside AVG shows two decimal places, with `-- V` before a snapshot is available or for an out-of-range value. Constant-low input remains a valid numeric measurement; small ADC noise can produce a nonzero RMS even when the rounded average is zero.
+
+The whole snapshot contributes, including pre-trigger history and samples outside the 2 ms/div zoomed view. Flat sections in a transient capture can lower RMS relative to a steady-state pulse train. For ideal 0–3.3 V PWM, total RMS is `3.3 × sqrt(duty fraction)`: approximately 1.65, 2.33, and 2.86 V at 25%, 50%, and 75%. Actual readings depend on sampled duty, window alignment, noise, and reference accuracy. Two decimal places are a display format, not an accuracy specification. Validation does not establish calibrated true-RMS performance across arbitrary waveforms, frequencies, or crest factors.
 
 ## Display controls
 
@@ -365,6 +375,25 @@ Hardware testing used the same nominal 200 Hz PWM setup. Builds completed withou
 
 Capture-drop and unsafe-capture counts remained zero during the uninterrupted checks. The AVG label operated correctly, but the information panel was visually crowded; layout refinement is deferred until the measurement features are complete. Absolute voltage accuracy, other signal shapes, and exhaustive snapshot-boundary conditions have not been characterized. No new rendering benchmark is claimed for these measurement additions.
 
+### Total RMS checks (2026-12-02 checkpoint)
+
+Hardware testing used nominal 200 Hz PWM with `TIM3 ARR = 4999` and the existing on-board test connection. Builds completed without warnings or errors.
+
+| Check | Observed result |
+|---|---|
+| CCR1 = 2500, nominal 50% | RMS approximately 2.33 V alongside average approximately 1.65 V. |
+| CCR1 = 1250, nominal 25% | RMS 1.68 V, consistent with the previously observed sampled duty near 26%. |
+| CCR1 = 3750, nominal 75% | RMS 2.86 V. |
+| CCR1 = 0, constant low | Diagnostic RMS approximately 0.006 V; LCD retained a near-zero numeric reading rather than unavailable status. |
+| Restore CCR1 = 2500 | RMS recovered to approximately 2.33 V. |
+| LCD live changes | Values followed nominal 25%, 75%, constant low, and 50% without leftover characters or overlap. |
+| STOP with input changed to nominal 25% | Waveform and RMS stayed held near 2.33 V; resume updated the reading to approximately 1.68 V. |
+| Normal waiting and recovery | WAIT held the final triggered trace and its RMS; restoring 50% PWM resumed TRIG with RMS near 2.33 V. |
+| Single armed with PWM low | WAIT held the prior frame; restoring nominal 75% PWM produced one capture and updated RMS before automatic STOP. Changing PWM afterward left the capture and reading held. |
+| Single rearmed with steady nominal 75% PWM | Full pulse train and RMS near 2.86 V captured, followed by automatic STOP; restoring 50% input did not change the held reading. |
+
+Capture-drop and unsafe-capture counters remained zero during the uninterrupted checks. The PWM-start Single test allowed a flat pre-trigger section, so no fixed steady-state RMS value was required for that transient capture. Constant-high input, independent reference measurements, other waveform types, and exhaustive numeric boundary tests have not been separately validated. No updated rendering timing benchmark is claimed for the RMS addition.
+
 These checks preserve normal operation; they do not characterize noise rejection, absolute accuracy, all signal shapes, or all sampling conditions.
 
 ## Roadmap
@@ -381,9 +410,11 @@ Completed duty-cycle checkpoint: complete-period measurement, snapshot-associate
 
 Completed measurement checkpoints: average high/low pulse widths and snapshot average voltage, with live updates, constant-low recovery, STOP, Normal/WAIT, and Single capture validated.
 
-The next feature remains to be selected from the milestones below.
+Completed total RMS checkpoint: safe squared-sample accumulation, snapshot-associated diagnostic and label, and validation of live changes, constant-low recovery, STOP, Normal/WAIT, and Single capture.
 
-Later milestones: further rendering performance characterization, calibration and input hardware, and RMS voltage measurement.
+Next: refine the crowded measurement-panel layout while preserving validated measurement and held-frame behavior.
+
+Later milestones: further rendering performance characterization, calibration and input hardware, power-system evaluation, PCB design, enclosure integration, and integrated validation. USB/battery operation and physical power control remain proposed requirements pending feasibility and power measurements.
 
 Before V1.0, refine label spacing, alignment, font sizes, and measurement grouping after core measurement functionality is complete and validated. The approved RetroWorks boot splash remains deferred until core functionality is complete, tested, and validated.
 

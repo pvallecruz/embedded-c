@@ -27,6 +27,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 
+#include <math.h>
 #include "retroscope_ui.h"
 #include "st7796.h"
 #include "retroscope_input.h"
@@ -138,6 +139,8 @@ volatile float AdcMaxVolts = 0.0f;
 volatile float AdcPeakToPeakVolts = 0.0f;
 // Average voltage across the selected display snapshot.
 volatile float AdcAverageVolts = 0.0f;
+// Total RMS voltage across the selected display snapshot, including DC.
+volatile float AdcRmsVolts = 0.0f;
 // Display control: 0 stops updates; nonzero runs.
 volatile uint32_t RequestedRun = 1U;
 
@@ -381,10 +384,12 @@ static void RetroScope_MeasureAdcRange(void) {
   uint16_t min = ADC_MAX_COUNT;
   uint16_t max = 0U;
   uint32_t Sum = 0U;
+  uint64_t SumSquares = 0U;
 
   for (uint16_t i = 0U; i < ADC_DISPLAY_SAMPLES; i++) {
     uint16_t sample = AdcDisplayBuffer[i];
     Sum += sample;
+    SumSquares += (uint64_t)sample * sample;
 
     if (sample < min) {
       min = sample;
@@ -405,6 +410,10 @@ static void RetroScope_MeasureAdcRange(void) {
   AdcPeakToPeakVolts = (float)(max - min) * VoltsPerCount;
   AdcAverageVolts =
       ((float)Sum / (float)ADC_DISPLAY_SAMPLES) * VoltsPerCount;
+  float MeanSquare =
+      (float)SumSquares / (float)ADC_DISPLAY_SAMPLES;
+
+  AdcRmsVolts = sqrtf(MeanSquare) * VoltsPerCount;
 }
 
 /* USER CODE END 0 */
@@ -755,6 +764,19 @@ int main(void)
       }
 
       RetroScope_UpdateAverage(AverageCentivolts, AverageValid);
+
+      float RmsVolts = AdcRmsVolts;
+      uint8_t RmsValid =
+          (DisplaySnapshotCount != 0U && RmsVolts >= 0.0f &&
+           RmsVolts <= ADC_REFERENCE_VOLTS);
+
+      uint32_t RmsCentivolts = 0U;
+
+      if (RmsValid != 0U) {
+        RmsCentivolts = (uint32_t)(RmsVolts * 100.0f + 0.5f);
+      }
+
+      RetroScope_UpdateRms(RmsCentivolts, RmsValid);
 
       float DutyCyclePercent = DisplayDutyCyclePercent;
       uint8_t DutyValid =

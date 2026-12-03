@@ -36,6 +36,7 @@ void RetroScope_BeginFrame(void);
 void RetroScope_RenderStep(void);
 void RetroScope_UpdateVpp(uint32_t Centivolts, uint8_t Valid);
 void RetroScope_UpdateAverage(uint32_t Centivolts, uint8_t Valid);
+void RetroScope_UpdateRms(uint32_t Centivolts, uint8_t Valid);
 void RetroScope_UpdateDutyCycle(uint32_t Percent, uint8_t Valid);
 void RetroScope_UpdatePulseWidths(uint32_t HighUs, uint32_t LowUs,
                                   uint8_t Valid);

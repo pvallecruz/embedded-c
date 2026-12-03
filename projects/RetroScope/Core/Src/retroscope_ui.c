@@ -104,7 +104,7 @@ void RetroScope_DrawLabels(void) {
   ST7796_DrawString(12, 6, "RETROSCOPE", ST7796_WHITE, 2);
 
   // Initial selection for the shared adjustment buttons.
-  ST7796_DrawString(12, 25, "SEL: TIME", ST7796_CYAN, 1);
+  ST7796_DrawString(12, 25, "SEL: TIME", ST7796_WHITE, 1);
 
   // Default trigger direction.
   ST7796_DrawString(180, 10, "TRIG: RISE", ST7796_WHITE, 2);
@@ -134,6 +134,9 @@ void RetroScope_DrawLabels(void) {
 
   // Average voltage remains unavailable until the first display snapshot.
   ST7796_DrawString(15, 288, "AVG: -- V", ST7796_WHITE, 1);
+
+  // Total RMS remains unavailable until the first display snapshot.
+  ST7796_DrawString(150, 288, "RMS: -- V", ST7796_WHITE, 1);
 
   // Frequency remains unavailable until a valid measurement arrives.
   ST7796_DrawString(15, 298, "FREQ: -- HZ", ST7796_WHITE, 2);
@@ -599,6 +602,41 @@ void RetroScope_UpdateAverage(uint32_t Centivolts, uint8_t Valid) {
   // Preserve "AVG: " and replace only the value and units.
   ST7796_FillRect(45, 288, 36, 7, UI_PANEL_COLOR);
   ST7796_DrawString(45, 288, Text, ST7796_CYAN, 1);
+
+  PreviousCentivolts = Centivolts;
+  PreviousValid = Valid;
+  DisplayInitialized = 1U;
+}
+
+void RetroScope_UpdateRms(uint32_t Centivolts, uint8_t Valid) {
+  static uint32_t PreviousCentivolts = 0U;
+  static uint8_t PreviousValid = 0U;
+  static uint8_t DisplayInitialized = 0U;
+
+  if (FrameActive != 0U) {
+    return;
+  }
+
+  Valid = (Valid != 0U && Centivolts <= 999U);
+
+  if (DisplayInitialized != 0U && Valid == PreviousValid &&
+      (Valid == 0U || Centivolts == PreviousCentivolts)) {
+    return;
+  }
+
+  char Text[12];
+
+  if (Valid != 0U) {
+    snprintf(Text, sizeof(Text), "%lu.%02lu V",
+             (unsigned long)(Centivolts / 100U),
+             (unsigned long)(Centivolts % 100U));
+  } else {
+    snprintf(Text, sizeof(Text), "-- V");
+  }
+
+  // Preserve "RMS: " and replace only the value and units.
+  ST7796_FillRect(180, 288, 36, 7, UI_PANEL_COLOR);
+  ST7796_DrawString(180, 288, Text, ST7796_CYAN, 1);
 
   PreviousCentivolts = Centivolts;
   PreviousValid = Valid;
