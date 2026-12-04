@@ -424,6 +424,37 @@ Hardware testing confirmed the revised panel layout and raised header labels. Th
 
 This checkpoint validates the observed layout and label transitions. Earlier measurement and held-frame tests remain documented in their respective checkpoints; no new rendering timing benchmark or exhaustive text-boundary test is claimed for this layout change.
 
+### Display regression and timing observations (2026-12-04 checkpoint)
+
+Hardware testing exercised the revised panel with the existing nominal 200 Hz PWM test signal (`TIM3 ARR = 4999`). Tests began with `CCR1 = 2500`, Auto/Run, and the normal display scales. Debugger execution continued during register changes and counter checks.
+
+| Check | Observed result |
+|---|---|
+| Timebase: 4 → 2 → 4 ms/div | Pulses widened at 2 ms/div and returned to their original width at 4 ms/div. Frequency remained near 200 Hz; redraws were clean. |
+| Voltage scale: 0.66 → 1.00 → 0.66 V/div | Waveform height decreased at 1 V/div and recovered at 0.66 V/div. Vpp, AVG, and RMS remained approximately 3.30, 1.65, and 2.33 V. |
+| Auto with CCR1 = 0, then 2500 | Constant-low input produced a near-zero trace and AUTO/FREE. Frequency, duty, and pulse-width fields became unavailable; voltage fields remained near-zero numeric readings. Restoring PWM recovered AUTO/TRIG and the normal readings cleanly. |
+| STOP, change CCR1 from 2500 to 1250, then resume | Waveform and measurements remained held during STOP. Resume displayed narrower pulses, approximately 26% sampled duty, and updated voltage readings. |
+| Normal with CCR1 = 0, then 2500 | NORM/WAIT held the final triggered capture and its readings; restoring PWM resumed NORM/TRIG and the regular waveform. |
+| Single armed with CCR1 = 0, then 2500 | The display waited with the previous trace, captured once when PWM returned, updated the measurements, and automatically stopped. A subsequent change to CCR1 = 1250 left the capture and readings frozen. |
+
+Capture-drop and unsafe-capture counters remained zero throughout the uninterrupted checks. A final triggered capture or PWM-start Single capture can contain pulses and a flat section; a complete steady-state pulse train is not required for those transient tests.
+
+After restoring nominal 50% PWM, live timing samples were collected in Auto/Run at 0.66 V/div, allowing approximately 10 seconds of uninterrupted operation at each timebase:
+
+| Diagnostic | 4 ms/div | 2 ms/div |
+|---|---:|---:|
+| FrameTimeMs | 45.12 ms | 23.90 ms |
+| SpiTransferMs | 29.96 ms | 15.39 ms |
+| ActualFPS | 12.50 | 12.35 |
+| PixelsDrawn | 29,060 | 14,820 |
+| StripsDrawn | 35 | 27 |
+| AdcDroppedCaptureCount | 0 | 0 |
+| AdcUnsafeCaptureCount | 0 | 0 |
+
+Both samples showed 50% duty, high/low widths of 2500 microseconds, AVG near 1.65 V, and RMS near 2.33 V. The 2 ms/div observation involved less pixel-transfer work and a shorter frame time. The observed display rate remained near the nominal capture cadence: 802 samples at 10 kHz provide a fresh capture every 80.2 ms, or approximately 12.47 captures per second.
+
+Live Expressions can refresh at different moments, so each column is an observed collection of values, not a synchronized frame record, average, or worst-case benchmark. SPI timing retains the instrumentation scope described in the earlier rendering checks. These observations do not establish a performance improvement caused by the panel cleanup, exhaustive text-boundary coverage, or completion of all firmware and hardware validation.
+
 ## Roadmap
 
 Completed first-version milestones: display Run/Stop, Normal triggering, explicitly armed Single capture, and five physical buttons covering Run/Stop/Single control, mode selection, timebase, vertical scale, trigger level, and trigger edge.
@@ -442,7 +473,9 @@ Completed total RMS checkpoint: safe squared-sample accumulation, snapshot-assoc
 
 Completed panel-layout checkpoint: grouped voltage measurements, aligned scale columns, compact measurement text, and raised header labels with clean transitions and zero capture-error counters.
 
-Next: review remaining firmware validation and rendering performance before moving into calibration and input-hardware work.
+Completed post-layout validation checkpoint: both display scales, unavailable-reading recovery, STOP, Normal/WAIT, and Single hold behavior passed; live rendering observations at both timebases retained zero capture-error counters.
+
+Next: plan input protection and voltage-calibration requirements, retaining the existing controlled test setup until the input hardware is designed and validated.
 
 Later milestones: further rendering performance characterization, calibration and input hardware, power-system evaluation, PCB design, enclosure integration, and integrated validation. USB/battery operation and physical power control remain proposed requirements pending feasibility and power measurements.
 
