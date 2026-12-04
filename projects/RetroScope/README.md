@@ -50,7 +50,7 @@ Duty cycle is calculated in the main loop from complete rising–falling–risin
 
 For each complete period, the calculation accumulates the sample distance from rising to falling and from rising to the next rising edge. The result is `100 × total high samples / total period samples`. Partial periods at either end of the capture are excluded. The measurement covers the full capture, not just the 401-sample displayed snapshot or the zoomed portion of it.
 
-The `DUTY` label above CH1 shows whole percentages. A capture without a complete measurable period produces `-- %`; a cleared numeric diagnostic is not a valid 0% measurement. Duty cycle is stored with the accepted waveform snapshot and copied when that snapshot is selected for display. STOP and Normal/WAIT retain the displayed reading. Single refreshes it after rendering the captured frame and before automatic STOP. Labels update between frames with the existing measurement refresh schedule and redraw only when validity or the rounded value changes.
+The `DUTY` label below the time scale shows whole percentages. A capture without a complete measurable period produces `-- %`; a cleared numeric diagnostic is not a valid 0% measurement. Duty cycle is stored with the accepted waveform snapshot and copied when that snapshot is selected for display. STOP and Normal/WAIT retain the displayed reading. Single refreshes it after rendering the captured frame and before automatic STOP. Labels update between frames with the existing measurement refresh schedule and redraw only when validity or the rounded value changes.
 
 Debugger diagnostics:
 
@@ -85,6 +85,21 @@ Squared samples are accumulated in a `uint64_t`: the maximum sum for 401 full-sc
 Like AVG, RMS updates when a new display snapshot is selected, so the diagnostic and LCD reading follow the held waveform during STOP and Normal/WAIT. Single refreshes the label before automatic Stop. The `RMS` label beside AVG shows two decimal places, with `-- V` before a snapshot is available or for an out-of-range value. Constant-low input remains a valid numeric measurement; small ADC noise can produce a nonzero RMS even when the rounded average is zero.
 
 The whole snapshot contributes, including pre-trigger history and samples outside the 2 ms/div zoomed view. Flat sections in a transient capture can lower RMS relative to a steady-state pulse train. For ideal 0–3.3 V PWM, total RMS is `3.3 × sqrt(duty fraction)`: approximately 1.65, 2.33, and 2.86 V at 25%, 50%, and 75%. Actual readings depend on sampled duty, window alignment, noise, and reference accuracy. Two decimal places are a display format, not an accuracy specification. Validation does not establish calibrated true-RMS performance across arbitrary waveforms, frequencies, or crest factors.
+
+## Information-panel layout
+
+The header aligns the product title, trigger direction, Run/Stop indicator, and trigger-mode group along the top, leaving space beneath the title for the selection label. The capture status appears beneath the trigger mode.
+
+The bottom panel groups measurements into four rows with shared column alignment:
+
+| Row | Left | Center | Right |
+|---|---|---|---|
+| Scales | CH1 | V/DIV | MS/DIV |
+| Signal | FREQ | — | DUTY |
+| Pulse widths | HIGH | — | LOW |
+| Voltage | VPP | AVG | RMS |
+
+CH1 remains green. Measurement labels are white, with values and units in cyan; the larger scale readouts remain white. Frequency and Vpp now use the same compact font as the other measurements. Shared row and column constants keep initial labels, dynamic values, and clearing rectangles aligned. The waveform grid dimensions and measurement calculations are unchanged.
 
 ## Display controls
 
@@ -373,7 +388,7 @@ Hardware testing used the same nominal 200 Hz PWM setup. Builds completed withou
 | Single with PWM restored while armed | Capture included a flat section before the pulse train; AVG was 1.88 V, reflecting the full saved window. |
 | Rearm Single with steady nominal 75% PWM | Full pulse train and average near 2.50 V captured, then automatic STOP; subsequent 50% input did not change the held waveform or average. |
 
-Capture-drop and unsafe-capture counts remained zero during the uninterrupted checks. The AVG label operated correctly, but the information panel was visually crowded; layout refinement is deferred until the measurement features are complete. Absolute voltage accuracy, other signal shapes, and exhaustive snapshot-boundary conditions have not been characterized. No new rendering benchmark is claimed for these measurement additions.
+Capture-drop and unsafe-capture counts remained zero during the uninterrupted checks. The AVG label operated correctly, but the information panel was visually crowded at this checkpoint; the subsequent panel cleanup is recorded below. Absolute voltage accuracy, other signal shapes, and exhaustive snapshot-boundary conditions have not been characterized. No new rendering benchmark is claimed for these measurement additions.
 
 ### Total RMS checks (2026-12-02 checkpoint)
 
@@ -396,6 +411,19 @@ Capture-drop and unsafe-capture counters remained zero during the uninterrupted 
 
 These checks preserve normal operation; they do not characterize noise rejection, absolute accuracy, all signal shapes, or all sampling conditions.
 
+### Panel-layout checks (2026-12-03 checkpoint)
+
+Hardware testing confirmed the revised panel layout and raised header labels. The firmware build completed without warnings or errors.
+
+| Check | Observed result |
+|---|---|
+| Bottom-panel layout | VPP, AVG, and RMS formed one bottom row, aligned beneath CH1 and the two scale columns; the displayed measurements were legible and separated. |
+| Header alignment | Trigger direction, RUN, and the mode/status group aligned with the raised product title, retaining space for the selection label. |
+| RUN/STOP, trigger-mode, and RISE/FALL transitions | Labels changed cleanly without leftover pixels. |
+| Acquisition diagnostics | Capture-drop and unsafe-capture counters remained zero during the checks. |
+
+This checkpoint validates the observed layout and label transitions. Earlier measurement and held-frame tests remain documented in their respective checkpoints; no new rendering timing benchmark or exhaustive text-boundary test is claimed for this layout change.
+
 ## Roadmap
 
 Completed first-version milestones: display Run/Stop, Normal triggering, explicitly armed Single capture, and five physical buttons covering Run/Stop/Single control, mode selection, timebase, vertical scale, trigger level, and trigger edge.
@@ -412,11 +440,13 @@ Completed measurement checkpoints: average high/low pulse widths and snapshot av
 
 Completed total RMS checkpoint: safe squared-sample accumulation, snapshot-associated diagnostic and label, and validation of live changes, constant-low recovery, STOP, Normal/WAIT, and Single capture.
 
-Next: refine the crowded measurement-panel layout while preserving validated measurement and held-frame behavior.
+Completed panel-layout checkpoint: grouped voltage measurements, aligned scale columns, compact measurement text, and raised header labels with clean transitions and zero capture-error counters.
+
+Next: review remaining firmware validation and rendering performance before moving into calibration and input-hardware work.
 
 Later milestones: further rendering performance characterization, calibration and input hardware, power-system evaluation, PCB design, enclosure integration, and integrated validation. USB/battery operation and physical power control remain proposed requirements pending feasibility and power measurements.
 
-Before V1.0, refine label spacing, alignment, font sizes, and measurement grouping after core measurement functionality is complete and validated. The approved RetroWorks boot splash remains deferred until core functionality is complete, tested, and validated.
+The measurement-panel spacing, alignment, font sizes, and grouping have been refined; any further visual polish remains optional before V1.0. The approved RetroWorks boot splash remains deferred until core functionality is complete, tested, and validated.
 
 Project documentation will include focused architecture, sequence, and state diagrams as useful. These are planned; they are not implemented features.
 

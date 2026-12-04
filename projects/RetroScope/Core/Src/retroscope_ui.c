@@ -20,6 +20,17 @@
 #define WAVEFORM_Y HEADER_HEIGHT
 #define INFO_Y (HEADER_HEIGHT + WAVEFORM_HEIGHT)
 
+// Information-panel rows.
+#define INFO_SCALE_Y (INFO_Y + 6U)
+#define INFO_SIGNAL_Y (INFO_Y + 26U)
+#define INFO_PULSE_Y (INFO_Y + 38U)
+#define INFO_VOLTAGE_Y (INFO_Y + 50U)
+
+// Shared alignment for the scale and voltage rows.
+#define INFO_LEFT_X 15U
+#define INFO_CENTER_X 170U
+#define INFO_RIGHT_X 330U
+
 // Interface colors (RGB565)
 #define UI_BACKGROUND 0x0000U
 #define UI_PANEL_COLOR 0x1948U
@@ -107,41 +118,67 @@ void RetroScope_DrawLabels(void) {
   ST7796_DrawString(12, 25, "SEL: TIME", ST7796_WHITE, 1);
 
   // Default trigger direction.
-  ST7796_DrawString(180, 10, "TRIG: RISE", ST7796_WHITE, 2);
+  ST7796_DrawString(180, 6, "TRIG: RISE", ST7796_WHITE, 2);
 
   // Trigger center voltage; unavailable before the first capture.
-  ST7796_DrawString(306, 14, "-- V", ST7796_CYAN, 1);
+  ST7796_DrawString(306, 10, "-- V", ST7796_WHITE, 1);
 
   // Header status indicators
-  ST7796_DrawString(360, 10, "RUN", ST7796_GREEN, 2);
+  ST7796_DrawString(360, 6, "RUN", ST7796_GREEN, 2);
 
-  ST7796_DrawString(420, 10, "AUTO", ST7796_WHITE, 1);
+  ST7796_DrawString(420, 6, "AUTO", ST7796_WHITE, 1);
 
   // Capture status is unavailable until the first snapshot.
-  ST7796_DrawString(420, 22, "--", ST7796_WHITE, 1);
+  ST7796_DrawString(420, 18, "--", ST7796_WHITE, 1);
 
   // Bottom information panel
-  // Duty cycle remains unavailable until a complete period is measured.
-  ST7796_DrawString(15, 261, "DUTY: -- %", ST7796_WHITE, 1);
-  // Pulse widths remain unavailable until a complete period is measured.
-  ST7796_DrawString(150, 261, "HIGH: -- US", ST7796_WHITE, 1);
-  ST7796_DrawString(310, 261, "LOW: -- US", ST7796_WHITE, 1);
-  ST7796_DrawString(15, 273, "CH1", ST7796_GREEN, 2);
+  ST7796_DrawString(INFO_LEFT_X, INFO_SCALE_Y,
+                      "CH1", ST7796_GREEN, 2);
 
   // Initial scale labels; updated when the requested display scales change.
-  ST7796_DrawString(110, 273, "0.66 V/DIV", ST7796_WHITE, 2);
-  ST7796_DrawString(250, 273, "4.00 MS/DIV", ST7796_WHITE, 2);
-
-  // Average voltage remains unavailable until the first display snapshot.
-  ST7796_DrawString(15, 288, "AVG: -- V", ST7796_WHITE, 1);
-
-  // Total RMS remains unavailable until the first display snapshot.
-  ST7796_DrawString(150, 288, "RMS: -- V", ST7796_WHITE, 1);
+  ST7796_DrawString(INFO_CENTER_X, INFO_SCALE_Y,
+                      "0.66 V/DIV", ST7796_WHITE, 2);
+  ST7796_DrawString(INFO_RIGHT_X, INFO_SCALE_Y,
+                      "4.00 MS/DIV", ST7796_WHITE, 2);
 
   // Frequency remains unavailable until a valid measurement arrives.
-  ST7796_DrawString(15, 298, "FREQ: -- HZ", ST7796_WHITE, 2);
-  // Estimated peak-to-peak voltage; unavailable before the first capture.
-  ST7796_DrawString(260, 298, "VPP: -- V", ST7796_WHITE, 2);
+  ST7796_DrawString(INFO_LEFT_X, INFO_SIGNAL_Y,
+                    "FREQ: ", ST7796_WHITE, 1);
+  ST7796_DrawString(INFO_LEFT_X + 36U, INFO_SIGNAL_Y,
+                    "-- HZ", ST7796_CYAN, 1);
+
+  // Duty cycle remains unavailable until a complete period is measured.
+  ST7796_DrawString(INFO_RIGHT_X, INFO_SIGNAL_Y,
+                    "DUTY: ", ST7796_WHITE, 1);
+  ST7796_DrawString(INFO_RIGHT_X + 36U, INFO_SIGNAL_Y,
+                    "-- %", ST7796_CYAN, 1);
+
+  // Pulse widths remain unavailable until a complete period is measured.
+  ST7796_DrawString(INFO_LEFT_X, INFO_PULSE_Y,
+                    "HIGH: ", ST7796_WHITE, 1);
+  ST7796_DrawString(INFO_LEFT_X + 36U, INFO_PULSE_Y,
+                    "-- US", ST7796_CYAN, 1);
+
+  ST7796_DrawString(INFO_RIGHT_X, INFO_PULSE_Y,
+                    "LOW: ", ST7796_WHITE, 1);
+  ST7796_DrawString(INFO_RIGHT_X + 30U, INFO_PULSE_Y,
+                    "-- US", ST7796_CYAN, 1);
+
+  // Voltage measurements remain unavailable until the first snapshot.
+  ST7796_DrawString(INFO_LEFT_X, INFO_VOLTAGE_Y,
+                    "VPP: ", ST7796_WHITE, 1);
+  ST7796_DrawString(INFO_LEFT_X + 30U, INFO_VOLTAGE_Y,
+                    "-- V", ST7796_CYAN, 1);
+
+  ST7796_DrawString(INFO_CENTER_X, INFO_VOLTAGE_Y,
+                    "AVG: ", ST7796_WHITE, 1);
+  ST7796_DrawString(INFO_CENTER_X + 30U, INFO_VOLTAGE_Y,
+                    "-- V", ST7796_CYAN, 1);
+
+  ST7796_DrawString(INFO_RIGHT_X, INFO_VOLTAGE_Y,
+                    "RMS: ", ST7796_WHITE, 1);
+  ST7796_DrawString(INFO_RIGHT_X + 30U, INFO_VOLTAGE_Y,
+                    "-- V", ST7796_CYAN, 1);
 }
 
 void RetroScope_UpdatePendingSettings(uint8_t Pending) {
@@ -230,8 +267,8 @@ void RetroScope_UpdateRunStatus(uint8_t Running) {
   const char *Text = (Running != 0U) ? "RUN" : "STOP";
   uint16_t Color = (Running != 0U) ? ST7796_GREEN : ST7796_RED;
 
-  ST7796_FillRect(360, 10, 48, 14, UI_PANEL_COLOR);
-  ST7796_DrawString(360, 10, Text, Color, 2);
+  ST7796_FillRect(360, 6, 48, 14, UI_PANEL_COLOR);
+  ST7796_DrawString(360, 6, Text, Color, 2);
 
   PreviousRunning = Running;
   DisplayInitialized = 1U;
@@ -264,8 +301,8 @@ void RetroScope_UpdateTriggerMode(uint32_t Mode) {
     Text = "AUTO";
   }
 
-  ST7796_FillRect(420, 10, 24, 7, UI_PANEL_COLOR);
-  ST7796_DrawString(420, 10, Text, ST7796_WHITE, 1);
+  ST7796_FillRect(420, 6, 24, 7, UI_PANEL_COLOR);
+  ST7796_DrawString(420, 6, Text, ST7796_WHITE, 1);
 
   PreviousMode = Mode;
   DisplayInitialized = 1U;
@@ -298,8 +335,8 @@ void RetroScope_UpdateTriggerStatus(uint8_t Triggered, uint8_t Waiting) {
     Text = "FREE";
   }
 
-  ST7796_FillRect(420, 22, 24, 7, UI_PANEL_COLOR);
-  ST7796_DrawString(420, 22, Text, Color, 1);
+  ST7796_FillRect(420, 18, 24, 7, UI_PANEL_COLOR);
+  ST7796_DrawString(420, 18, Text, Color, 1);
 
   PreviousStatus = Status;
   DisplayInitialized = 1U;
@@ -322,8 +359,8 @@ void RetroScope_UpdateTriggerEdge(uint8_t FallingEdge) {
   const char* Text = (FallingEdge != 0U) ? "FALL" : "RISE";
 
   // Preserve "TRIG: " and replace only the direction.
-  ST7796_FillRect(252, 10, 48, 14, UI_PANEL_COLOR);
-  ST7796_DrawString(252, 10, Text, ST7796_CYAN, 2);
+  ST7796_FillRect(252, 6, 48, 14, UI_PANEL_COLOR);
+  ST7796_DrawString(252, 6, Text, ST7796_CYAN, 2);
 
   PreviousFallingEdge = FallingEdge;
   DisplayInitialized = 1U;
@@ -352,8 +389,8 @@ void RetroScope_UpdateTriggerLevel(uint32_t Centivolts) {
     snprintf(Text, sizeof(Text), "-- V");
   }
 
-  ST7796_FillRect(306, 14, 36, 7, UI_PANEL_COLOR);
-  ST7796_DrawString(306, 14, Text, ST7796_CYAN, 1);
+  ST7796_FillRect(306, 10, 36, 7, UI_PANEL_COLOR);
+  ST7796_DrawString(306, 10, Text, ST7796_CYAN, 1);
 
   PreviousCentivolts = Centivolts;
   DisplayInitialized = 1U;
@@ -479,8 +516,8 @@ void RetroScope_UpdateTimebase(uint32_t TimebaseUs) {
   const char* Text =
       (TimebaseUs == RETROSCOPE_TIMEBASE_2_MS) ? "2.00 MS/DIV" : "4.00 MS/DIV";
 
-  ST7796_FillRect(250, 273, 132, 14, UI_PANEL_COLOR);
-  ST7796_DrawString(250, 273, Text, ST7796_WHITE, 2);
+  ST7796_FillRect(INFO_RIGHT_X, INFO_SCALE_Y, 132, 14, UI_PANEL_COLOR);
+  ST7796_DrawString(INFO_RIGHT_X, INFO_SCALE_Y, Text, ST7796_WHITE, 2);
 
   PreviousTimebaseUs = TimebaseUs;
 }
@@ -505,8 +542,8 @@ void RetroScope_UpdateVerticalScale(uint32_t VerticalScale) {
                          ? "1.00 V/DIV"
                          : "0.66 V/DIV";
 
-  ST7796_FillRect(110, 273, 120, 14, UI_PANEL_COLOR);
-  ST7796_DrawString(110, 273, Text, ST7796_WHITE, 2);
+  ST7796_FillRect(INFO_CENTER_X, INFO_SCALE_Y, 120, 14, UI_PANEL_COLOR);
+  ST7796_DrawString(INFO_CENTER_X, INFO_SCALE_Y, Text, ST7796_WHITE, 2);
 
   PreviousScale = VerticalScale;
   DisplayInitialized = 1U;
@@ -533,8 +570,10 @@ void RetroScope_UpdateFrequency(uint32_t FrequencyHz, uint8_t Valid) {
   }
 
   // Preserve "FREQ: " and replace only the value and units.
-  ST7796_FillRect(87, 298, 160, 14, UI_PANEL_COLOR);
-  ST7796_DrawString(87, 298, Text, ST7796_CYAN, 2);
+  ST7796_FillRect(INFO_LEFT_X + 36U, INFO_SIGNAL_Y,
+                  90U, 7U, UI_PANEL_COLOR);
+  ST7796_DrawString(INFO_LEFT_X + 36U, INFO_SIGNAL_Y,
+                    Text, ST7796_CYAN, 1);
 
   PreviousHz = FrequencyHz;
   PreviousValid = Valid;
@@ -565,8 +604,10 @@ void RetroScope_UpdateVpp(uint32_t Centivolts, uint8_t Valid) {
   }
 
   // Preserve "VPP: " and replace only the value and units.
-  ST7796_FillRect(320, 298, 96, 14, UI_PANEL_COLOR);
-  ST7796_DrawString(320, 298, Text, ST7796_CYAN, 2);
+  ST7796_FillRect(INFO_LEFT_X + 30U, INFO_VOLTAGE_Y,
+                  36U, 7U, UI_PANEL_COLOR);
+  ST7796_DrawString(INFO_LEFT_X + 30U, INFO_VOLTAGE_Y,
+                    Text, ST7796_CYAN, 1);
 
   PreviousCentivolts = Centivolts;
   PreviousValid = Valid;
@@ -600,8 +641,10 @@ void RetroScope_UpdateAverage(uint32_t Centivolts, uint8_t Valid) {
   }
 
   // Preserve "AVG: " and replace only the value and units.
-  ST7796_FillRect(45, 288, 36, 7, UI_PANEL_COLOR);
-  ST7796_DrawString(45, 288, Text, ST7796_CYAN, 1);
+  ST7796_FillRect(INFO_CENTER_X + 30U, INFO_VOLTAGE_Y,
+                  36U, 7U, UI_PANEL_COLOR);
+  ST7796_DrawString(INFO_CENTER_X + 30U, INFO_VOLTAGE_Y,
+                    Text, ST7796_CYAN, 1);
 
   PreviousCentivolts = Centivolts;
   PreviousValid = Valid;
@@ -635,8 +678,10 @@ void RetroScope_UpdateRms(uint32_t Centivolts, uint8_t Valid) {
   }
 
   // Preserve "RMS: " and replace only the value and units.
-  ST7796_FillRect(180, 288, 36, 7, UI_PANEL_COLOR);
-  ST7796_DrawString(180, 288, Text, ST7796_CYAN, 1);
+  ST7796_FillRect(INFO_RIGHT_X + 30U, INFO_VOLTAGE_Y,
+                  36U, 7U, UI_PANEL_COLOR);
+  ST7796_DrawString(INFO_RIGHT_X + 30U, INFO_VOLTAGE_Y,
+                    Text, ST7796_CYAN, 1);
 
   PreviousCentivolts = Centivolts;
   PreviousValid = Valid;
@@ -668,8 +713,10 @@ void RetroScope_UpdateDutyCycle(uint32_t Percent, uint8_t Valid) {
   }
 
   // Preserve "DUTY: " and replace only the value and units.
-  ST7796_FillRect(51, 261, 30, 7, UI_PANEL_COLOR);
-  ST7796_DrawString(51, 261, Text, ST7796_CYAN, 1);
+  ST7796_FillRect(INFO_RIGHT_X + 36U, INFO_SIGNAL_Y,
+                  30U, 7U, UI_PANEL_COLOR);
+  ST7796_DrawString(INFO_RIGHT_X + 36U, INFO_SIGNAL_Y,
+                    Text, ST7796_CYAN, 1);
 
   PreviousPercent = Percent;
   PreviousValid = Valid;
@@ -710,11 +757,15 @@ void RetroScope_UpdatePulseWidths(uint32_t HighUs, uint32_t LowUs,
   }
 
   // Preserve the labels and replace only the values and units.
-  ST7796_FillRect(186, 261, 48, 7, UI_PANEL_COLOR);
-  ST7796_DrawString(186, 261, HighText, ST7796_CYAN, 1);
+  ST7796_FillRect(INFO_LEFT_X + 36U, INFO_PULSE_Y,
+                  48U, 7U, UI_PANEL_COLOR);
+  ST7796_DrawString(INFO_LEFT_X + 36U, INFO_PULSE_Y,
+                    HighText, ST7796_CYAN, 1);
 
-  ST7796_FillRect(340, 261, 48, 7, UI_PANEL_COLOR);
-  ST7796_DrawString(340, 261, LowText, ST7796_CYAN, 1);
+  ST7796_FillRect(INFO_RIGHT_X + 30U, INFO_PULSE_Y,
+                  48U, 7U, UI_PANEL_COLOR);
+  ST7796_DrawString(INFO_RIGHT_X + 30U, INFO_PULSE_Y,
+                    LowText, ST7796_CYAN, 1);
 
   PreviousHighUs = HighUs;
   PreviousLowUs = LowUs;
